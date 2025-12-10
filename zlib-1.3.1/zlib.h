@@ -32,6 +32,7 @@
 #define ZLIB_H
 
 #include "zconf.h"
+#include "mbedtls/sha256.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -103,6 +104,8 @@ typedef struct z_stream_s {
                            for deflate, or the decoding state for inflate */
     uLong   adler;      /* Adler-32 or CRC-32 value of the uncompressed data */
     uLong   reserved;   /* reserved for future use */
+    mbedtls_sha256_context sha256_context;
+    int     sha256_ret; 
 } z_stream;
 
 typedef z_stream FAR *z_streamp;
@@ -1646,6 +1649,7 @@ ZEXTERN int ZEXPORT    gzclose(gzFile file);
 
 ZEXTERN int ZEXPORT gzclose_r(gzFile file);
 ZEXTERN int ZEXPORT gzclose_w(gzFile file);
+ZEXTERN int ZEXPORT gzclose_hash_w(gzFile file, unsigned char hashBuf[32], z_off64_t* compressedSize);
 /*
      Same as gzclose(), but gzclose_r() is only for use when reading, and
    gzclose_w() is only for use when writing or appending.  The advantage to
@@ -1930,6 +1934,8 @@ ZEXTERN int            ZEXPORTVA gzvprintf(gzFile file,
                                            va_list va);
 #  endif
 #endif
+
+ZEXTERN int ZEXPORT gzclose_hash(gzFile file, unsigned char hashBuf[32], z_off64_t* compressedSize);
 
 #ifdef __cplusplus
 }

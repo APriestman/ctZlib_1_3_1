@@ -75,6 +75,9 @@ local int gz_comp(gz_statep state, int flush) {
     if (state->direct) {
         while (strm->avail_in) {
             put = strm->avail_in > max ? max : strm->avail_in;
+            if (strm->sha256_ret == 0) {
+                strm->sha256_ret = mbedtls_sha256_update(&(strm->sha256_context), strm->next_in, put);
+            }
             writ = write(state->fd, strm->next_in, put);
             if (writ < 0) {
                 gz_error(state, Z_ERRNO, zstrerror());
@@ -105,6 +108,9 @@ local int gz_comp(gz_statep state, int flush) {
             while (strm->next_out > state->x.next) {
                 put = strm->next_out - state->x.next > (int)max ? max :
                       (unsigned)(strm->next_out - state->x.next);
+                if (strm->sha256_ret == 0) {
+                    strm->sha256_ret = mbedtls_sha256_update(&(strm->sha256_context), state->x.next, put);
+                }
                 writ = write(state->fd, state->x.next, put);
                 if (writ < 0) {
                     gz_error(state, Z_ERRNO, zstrerror());
@@ -591,6 +597,83 @@ int ZEXPORT gzsetparams(gzFile file, int level, int strategy) {
     return Z_OK;
 }
 
+/**
+* Get the SHA-256 hash and free the hash structure
+*/
+local int gz_getSha256(gzFile file, unsigned char hashBuf[32]) {
+
+    memset(hashBuf, 0, 32);
+    gz_statep state;
+
+    /* get internal structure */
+    if (file == NULL)
+        return -1;
+    state = (gz_statep)file;
+
+    if (state->strm.sha256_ret != 0) {
+        return state->strm.sha256_ret;
+    }
+
+    if (0 != mbedtls_sha256_finish(&(state->strm.sha256_context), hashBuf)) {
+        memset(hashBuf, 0, 32);
+        return -1;
+    }
+
+    // Free hash structure and prevent it from being used again
+    mbedtls_sha256_free(&(state->strm.sha256_context));
+    state->strm.sha256_ret = -1;
+    return 0;
+}
+
+/**
+* Copy of normal gzclose_w but calculates and returns the SHA-256 hash of the compressed data
+* and the number of bytes written.
+*/
+ZEXTERN int ZEXPORT gzclose_hash_w(gzFile file, unsigned char hashBuf[32], z_off64_t* compressedSize) {
+    int ret = Z_OK;
+    gz_statep state;
+
+    /* get internal structure */
+    if (file == NULL)
+        return Z_STREAM_ERROR;
+    state = (gz_statep)file;
+
+    /* check that we're writing */
+    if (state->mode != GZ_WRITE)
+        return Z_STREAM_ERROR;
+
+    /* check for seek request */
+    if (state->seek) {
+        state->seek = 0;
+        if (gz_zero(state, state->skip) == -1)
+            ret = state->err;
+    }
+
+    /* flush */
+    if (gz_comp(state, Z_FINISH) == -1)
+        ret = state->err;
+
+    /* At this point all data has been written to the file but nothing is closed so
+       we can calculate and store the hash and file size. */
+    gz_getSha256(file, hashBuf);
+    *compressedSize = gzoffset64(file);
+
+    /* free memory and close file */
+    if (state->size) {
+        if (!state->direct) {
+            (void)deflateEnd(&(state->strm));
+            free(state->out);
+        }
+        free(state->in);
+    }
+    gz_error(state, Z_OK, NULL);
+    free(state->path);
+    if (close(state->fd) == -1)
+        ret = Z_ERRNO;
+    free(state);
+    return ret;
+}
+
 /* -- see zlib.h -- */
 int ZEXPORT gzclose_w(gzFile file) {
     int ret = Z_OK;
@@ -629,3 +712,4 @@ int ZEXPORT gzclose_w(gzFile file) {
     free(state);
     return ret;
 }
+

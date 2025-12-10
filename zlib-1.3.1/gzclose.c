@@ -21,3 +21,17 @@ int ZEXPORT gzclose(gzFile file) {
     return gzclose_r(file);
 #endif
 }
+
+int ZEXPORT gzclose_hash(gzFile file, unsigned char hashBuf[32], z_off64_t* compressedSize) {
+#ifndef NO_GZCOMPRESS
+    gz_statep state;
+
+    if (file == NULL)
+        return Z_STREAM_ERROR;
+    state = (gz_statep)file;
+
+    return state->mode == GZ_READ ? gzclose_r(file) : gzclose_hash_w(file, hashBuf, compressedSize);
+#else
+    return gzclose_r(file);
+#endif
+}
