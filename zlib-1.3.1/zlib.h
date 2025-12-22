@@ -1935,6 +1935,10 @@ ZEXTERN int            ZEXPORTVA gzvprintf(gzFile file,
 #  endif
 #endif
 
+#define Z_SHA256_STATE_UNINITIALIZED  0  // Not enabled, finished, or an error occurred during initialization. Do not need to free structure.
+#define Z_SHA256_STATE_ACTIVE         1  // Actively hashing data
+#define Z_SHA256_STATE_ERROR          2  // An error occurred so no longer hashing data. Structure still must be freed
+ZEXTERN void ZEXPORT gz_hash_init(gzFile file);
 ZEXTERN int ZEXPORT gzclose_hash(gzFile file, unsigned char hashBuf[32], z_off64_t* compressedSize);
 
 #ifdef __cplusplus
