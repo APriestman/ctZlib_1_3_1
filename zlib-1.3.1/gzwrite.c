@@ -75,8 +75,10 @@ local int gz_comp(gz_statep state, int flush) {
     if (state->direct) {
         while (strm->avail_in) {
             put = strm->avail_in > max ? max : strm->avail_in;
-            if (strm->sha256_ret == 0) {
-                strm->sha256_ret = mbedtls_sha256_update(&(strm->sha256_context), strm->next_in, put);
+            if (strm->sha256_ret == Z_SHA256_STATE_ACTIVE) {
+                if (0 != mbedtls_sha256_update(&(strm->sha256_context), strm->next_in, put)) {
+                    strm->sha256_ret == Z_SHA256_STATE_ERROR;
+                }
             }
             writ = write(state->fd, strm->next_in, put);
             if (writ < 0) {
@@ -108,8 +110,10 @@ local int gz_comp(gz_statep state, int flush) {
             while (strm->next_out > state->x.next) {
                 put = strm->next_out - state->x.next > (int)max ? max :
                       (unsigned)(strm->next_out - state->x.next);
-                if (strm->sha256_ret == 0) {
-                    strm->sha256_ret = mbedtls_sha256_update(&(strm->sha256_context), state->x.next, put);
+                if (strm->sha256_ret == Z_SHA256_STATE_ACTIVE) {
+                    if (0 != mbedtls_sha256_update(&(strm->sha256_context), state->x.next, put)) {
+                        strm->sha256_ret == Z_SHA256_STATE_ERROR;
+                    }
                 }
                 writ = write(state->fd, state->x.next, put);
                 if (writ < 0) {
@@ -598,7 +602,9 @@ int ZEXPORT gzsetparams(gzFile file, int level, int strategy) {
 }
 
 /**
-* Get the SHA-256 hash and free the hash structure
+* Get the SHA-256 hash and free the hash structure.
+* 
+* Returns 0 on success and -1 on error
 */
 local int gz_getSha256(gzFile file, unsigned char hashBuf[32]) {
 
@@ -610,18 +616,22 @@ local int gz_getSha256(gzFile file, unsigned char hashBuf[32]) {
         return -1;
     state = (gz_statep)file;
 
-    if (state->strm.sha256_ret != 0) {
-        return state->strm.sha256_ret;
-    }
-
-    if (0 != mbedtls_sha256_finish(&(state->strm.sha256_context), hashBuf)) {
-        memset(hashBuf, 0, 32);
+    if (state->strm.sha256_ret == Z_SHA256_STATE_UNINITIALIZED) {
         return -1;
     }
 
-    // Free hash structure and prevent it from being used again
+    if (state->strm.sha256_ret == Z_SHA256_STATE_ERROR) {
+        mbedtls_sha256_free(&(state->strm.sha256_context));
+        return -1;
+    }
+
+    if (0 != mbedtls_sha256_finish(&(state->strm.sha256_context), hashBuf)) {
+        mbedtls_sha256_free(&(state->strm.sha256_context));
+        return -1;
+    }
+
     mbedtls_sha256_free(&(state->strm.sha256_context));
-    state->strm.sha256_ret = -1;
+    state->strm.sha256_ret = Z_SHA256_STATE_UNINITIALIZED;
     return 0;
 }
 

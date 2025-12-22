@@ -22,6 +22,24 @@ int ZEXPORT gzclose(gzFile file) {
 #endif
 }
 
+void ZEXPORT gz_hash_init(gzFile file) {
+    gz_statep state;
+
+    if (file == NULL)
+        return;
+    state = (gz_statep)file;
+
+    mbedtls_sha256_init(&(state->strm.sha256_context));
+    int ret = mbedtls_sha256_starts(&(state->strm.sha256_context), 0);
+    if (ret != 0) {
+        // Stream state should still be set to Z_SHA256_STATE_UNINITIALIZED
+        mbedtls_sha256_free(&(state->strm.sha256_context));
+    }
+    else {
+        state->strm.sha256_ret = Z_SHA256_STATE_ACTIVE;
+    }
+}
+
 int ZEXPORT gzclose_hash(gzFile file, unsigned char hashBuf[32], z_off64_t* compressedSize) {
 #ifndef NO_GZCOMPRESS
     gz_statep state;
